@@ -35,7 +35,7 @@ public sealed class GrassStorage : BlobData
 	{
 		public float Height;
 
-		/// <summary>density (0-7) | normal.x (8-15) | normal.y (16-23) | unused (24-31)</summary>
+		/// <summary>density (0-7) | normal.x (8-15) | normal.y (16-23) | edge mask (24-31, see <see cref="SetEdge"/>)</summary>
 		public uint Packed;
 
 		public readonly float Density => (Packed & 0xFF) / 255.0f;
@@ -111,6 +111,29 @@ public sealed class GrassStorage : BlobData
 		Revision++;
 	}
 
+	/// <summary>
+	/// Limits a painted cell's grass to one side of a straight line through it, so coverage can end at an
+	/// edge inside the cell. <paramref name="edge"/> 0 clears it; otherwise bits 0-2 are the line's outward
+	/// normal in 45 degree steps and bits 3-7 its distance from the cell centre along it, (level - 16) * 1.5
+	/// units: grass further out is not drawn. Does nothing on an empty cell. SetCell clears it.
+	/// </summary>
+	public void SetEdge(float worldX, float worldY, byte edge)
+	{
+		var cellX = WorldToCell(worldX);
+		var cellY = WorldToCell(worldY);
+		var coord = new ChunkCoord(FloorDiv(cellX, ChunkResolution), FloorDiv(cellY, ChunkResolution));
+
+		if (!_chunks.TryGetValue(coord, out var cells))
+			return;
+
+		ref var cell = ref cells[Mod(cellY, ChunkResolution) * ChunkResolution + Mod(cellX, ChunkResolution)];
+		if ((cell.Packed & 0xFF) == 0)
+			return;
+
+		cell.Packed = (cell.Packed & 0x00FFFFFFu) | ((uint)edge << 24);
+		Revision++;
+	}
+
 	public Cell GetCell(float worldX, float worldY)
 	{
 		var cellX = WorldToCell(worldX);
@@ -155,7 +178,7 @@ public sealed class GrassStorage : BlobData
 					continue;
 
 				var density = Math.Max(cell.Density - strength, 0.0f);
-				cell.Packed = density <= 0.0f ? 0u : Cell.Pack(density, cell.Normal);
+				cell.Packed = density <= 0.0f ? 0u : Cell.Pack(density, cell.Normal) | (cell.Packed & 0xFF000000u);
 				Revision++;
 			}
 		}
