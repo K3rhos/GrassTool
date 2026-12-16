@@ -143,6 +143,20 @@ CS
 		// at cell boundaries. Avoids fetching neighbouring cells entirely.
 		float invNz = 1.0 / max( groundNormal.z, 0.1 );
 
+		// Edge mask (bits 24-31, 0 = none): keep only the grass on one side of a straight line through the
+		// cell, so coverage can end at a kerb or a lawn edge inside a cell instead of at its border. Bits 0-2
+		// pick the line's outward normal in 45 degree steps, bits 3-7 its distance from the cell centre,
+		// ( level - 16 ) * 1.5 units. Grass further out than that along the normal is dropped.
+		uint edge = cell.Packed >> 24;
+		float2 edgeNormal = float2( 0.0, 0.0 );
+		float edgeLimit = 1.0e9;
+		if ( edge != 0 )
+		{
+			float edgeAngle = (float)( edge & 7u ) * 0.78539816;
+			edgeNormal = float2( cos( edgeAngle ), sin( edgeAngle ) );
+			edgeLimit = ( (float)( edge >> 3 ) - 16.0 ) * 1.5;
+		}
+
 		for ( int i = 0; i < count; i++ )
 		{
 			uint s = HashU( seed + (uint)i * 0x9e3779b9u );
@@ -157,6 +171,9 @@ CS
 
 			float2 xy = cellMin + float2( rx, ry ) * GRASS_CELL_SIZE;
 			float2 offset = xy - cellCenter;
+			if ( dot( offset, edgeNormal ) > edgeLimit )
+				continue;
+
 			float z = cell.Height - ( groundNormal.x * offset.x + groundNormal.y * offset.y ) * invNz;
 
 			// Only the final blade of the cell is partial, so a cell's blade count grows one
